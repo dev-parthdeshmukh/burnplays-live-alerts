@@ -9,6 +9,10 @@ on:
         description: Send a test message to Discord
         type: boolean
         default: false
+      dry_run_channel:
+        description: Check another channel ID without posting
+        type: string
+        default: ""
 
 permissions:
   contents: write
@@ -27,6 +31,7 @@ jobs:
         env:
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
           LIVE_ROLE_ID: "1581060867720613978"
+          DRY_RUN_CHANNEL: ${{ inputs.dry_run_channel || '' }}
           SEND_TEST: ${{ inputs.send_test || 'false' }}
       - name: Remember the announced stream
         run: |

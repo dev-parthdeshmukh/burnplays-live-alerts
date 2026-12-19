@@ -80,7 +80,11 @@ def main():
         post(webhook, {"username": "BurnPlays Live", "content": "\u2705 Live alerts are connected. This is a test, no stream right now."})
         print("Test message sent")
         return
-    video_id = parse_live(fetch(f"https://www.youtube.com/channel/{CHANNEL_ID}/live"))
+    dry_run = os.environ.get("DRY_RUN_CHANNEL", "").strip()
+    video_id = parse_live(fetch(f"https://www.youtube.com/channel/{dry_run or CHANNEL_ID}/live"))
+    if dry_run:
+        print(f"Dry run for {dry_run}: {video_id or 'not live'}")
+        return
     if not video_id:
         print("Not live")
         return
