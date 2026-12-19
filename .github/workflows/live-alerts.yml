@@ -1,0 +1,38 @@
+name: Live alerts
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+    inputs:
+      send_test:
+        description: Send a test message to Discord
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: live-alerts
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check YouTube and post to Discord
+        run: python3 check_live.py
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          LIVE_ROLE_ID: "1581060867720613978"
+          SEND_TEST: ${{ inputs.send_test || 'false' }}
+      - name: Remember the announced stream
+        run: |
+          git add last_live.json 2>/dev/null || true
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Record announced stream"
+          git push
