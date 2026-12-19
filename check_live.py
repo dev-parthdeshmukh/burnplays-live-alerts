@@ -21,23 +21,15 @@ def fetch(url):
         return response.read().decode("utf-8", "replace")
 
 
-def parse_live(html):
-    """Return the video ID when the channel's /live page shows a running stream, else None."""
-    canonical = re.search(r'<link rel="canonical" href="https://www\.youtube\.com/([^"]+)"', html)
-    if not canonical:
+def parse_live(html, channel_id):
+    """Return the IDs of streams running now, read from the channel's Streams tab.
+
+    The /live page is not used: YouTube shows a bot check there to GitHub's servers.
+    """
+    if f'<link rel="canonical" href="https://www.youtube.com/channel/{channel_id}"' not in html:
         raise RuntimeError("YouTube returned an unexpected page, so live status is unknown")
-    video = re.fullmatch(r"watch\?v=([\w-]{11})", canonical.group(1))
-    if not video:
-        return None
-    # /live also shows scheduled streams, so read the main video's own status.
-    count = re.search(r'"videoViewCountRenderer":\{.{0,300}', html)
-    details = re.search(r'"videoDetails":\{"videoId":.{0,400}', html)
-    running = (count and "watching now" in count.group()) or (
-        details and '"isLive":true' in details.group() and '"isUpcoming":true' not in details.group()
-    )
-    if not running:
-        return None
-    return video.group(1)
+    badge = r'"text":"LIVE","badgeStyle":"THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE","animationActivationTargetId":"([\w-]{11})"'
+    return list(dict.fromkeys(re.findall(badge, html)))
 
 
 def get_title(video_id):
@@ -81,23 +73,23 @@ def main():
         print("Test message sent")
         return
     dry_run = os.environ.get("DRY_RUN_CHANNEL", "").strip()
-    video_id = parse_live(fetch(f"https://www.youtube.com/channel/{dry_run or CHANNEL_ID}/live"))
+    channel = dry_run or CHANNEL_ID
+    live = parse_live(fetch(f"https://www.youtube.com/channel/{channel}/streams"), channel)
     if dry_run:
-        print(f"Dry run for {dry_run}: {video_id or 'not live'}")
+        print(f"Dry run for {dry_run}: {live or 'not live'}")
         return
-    if not video_id:
-        print("Not live")
+    announced = json.loads(STATE_FILE.read_text())["announced"] if STATE_FILE.exists() else []
+    new = [video_id for video_id in live if video_id not in announced]
+    if not new:
+        print("Already announced" if live else "Not live")
         return
-    last = json.loads(STATE_FILE.read_text()).get("video_id") if STATE_FILE.exists() else None
-    if video_id == last:
-        print(f"Already announced {video_id}")
-        return
-    message = build_message(video_id, get_title(video_id), os.environ.get("LIVE_ROLE_ID", "").strip())
     if not webhook:
-        sys.exit(f"{video_id} is live but DISCORD_WEBHOOK is not set")
-    post(webhook, message)
-    STATE_FILE.write_text(json.dumps({"video_id": video_id}) + "\n")
-    print(f"Announced {video_id}")
+        sys.exit(f"{new} is live but DISCORD_WEBHOOK is not set")
+    for video_id in new:
+        post(webhook, build_message(video_id, get_title(video_id), os.environ.get("LIVE_ROLE_ID", "").strip()))
+        announced.append(video_id)
+        STATE_FILE.write_text(json.dumps({"announced": announced[-20:]}) + "\n")
+        print(f"Announced {video_id}")
 
 
 if __name__ == "__main__":
